@@ -98,8 +98,8 @@ export default function PainelRegras() {
     resetForm();
   };
 
-  // Helper: funções únicas em uso na escala atual
-  const funcoesEmUso = [...new Set(Object.values(vagasPorDia).flat().map(v => v.label))];
+  // Helper: funções únicas em uso nos dias ativos da escala atual
+  const funcoesEmUso = [...new Set(datasEscala.flatMap(d => (vagasPorDia[formatDataKey(d)] || []).map(v => v.label)))];
 
   return (
     <div className="input-area">

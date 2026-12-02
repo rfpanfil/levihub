@@ -14,6 +14,7 @@ export default function GestaoVagas() {
     adicionarVaga,
     adicionarVagaTodosOsDias,
     removerVaga,
+    toggleDiaExcluido,
   } = useScale();
 
   // Lista de funções que ainda faltam em pelo menos 1 dia do mês
@@ -113,9 +114,30 @@ export default function GestaoVagas() {
 
           return (
             <div key={key} style={{ padding: '15px', backgroundColor: '#282c34', borderRadius: '8px', borderLeft: '4px solid #61dafb' }}>
-              <strong style={{ display: 'block', marginBottom: '10px', fontSize: '1.1em', color: 'white' }}>
-                Dia {formatDataDDMM(d)} - {diasSemanaNomes[d.getDay()]}
-              </strong>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginBottom: '10px' }}>
+                <strong style={{ fontSize: '1.1em', color: 'white' }}>
+                  Dia {formatDataDDMM(d)} - {diasSemanaNomes[d.getDay()]}
+                </strong>
+                {datasEscala.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => toggleDiaExcluido(key)}
+                    title={`Remover ${formatDataDDMM(d)} da escala (sem culto neste dia)`}
+                    style={{
+                      padding: '4px 10px',
+                      backgroundColor: 'rgba(231, 76, 60, 0.14)',
+                      border: '1px solid rgba(231, 76, 60, 0.45)',
+                      color: '#ff8a8a',
+                      borderRadius: '6px',
+                      fontSize: '0.8em',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    ✕ Remover dia da escala
+                  </button>
+                )}
+              </div>
 
               {/* Vagas ativas com botão de remover */}
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '15px' }}>

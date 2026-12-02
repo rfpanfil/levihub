@@ -289,7 +289,8 @@ export default function ResultadoEscala() {
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '15px', justifyContent: 'center' }}>
           {(() => {
             const contagem = {};
-            Object.values(escalaAtual).forEach(dia => {
+            datasEscala.forEach(d => {
+              const dia = escalaAtual[formatDataKey(d)] || [];
               dia.forEach(aloc => {
                 if (!aloc.membro || aloc.membro.nome === '---') return;
                 const nome = aloc.membro.nome;

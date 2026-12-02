@@ -1,10 +1,11 @@
 // arquivo: frontend/src/context/ScaleContext.jsx
-import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, useMemo } from 'react';
 import { apiFetch } from '../services/api';
 import { formatDataKey, formatDataDDMM } from '../utils/escalaHelpers';
 import { gerarEscalas, escolherMelhorCandidatoParaSlot } from '../utils/scaleLogic';
 
 const ScaleContext = createContext();
+const DIAS_EXCLUIDOS_META_KEY = '__dias_excluidos__';
 
 export const useScale = () => {
   return useContext(ScaleContext);
@@ -25,12 +26,28 @@ export const ScaleProvider = ({ children }) => {
   const [mes, setMes] = useState(dataAtual.getMonth());
   const [ano, setAno] = useState(dataAtual.getFullYear());
   const [diaSemanaAlvo, setDiaSemanaAlvo] = useState(0);
-  const [datasEscala, setDatasEscala] = useState([]);
+  const [todasDatasMes, setTodasDatasMes] = useState([]);
+  const [diasExcluidos, setDiasExcluidos] = useState([]);
+
+  const datasEscala = useMemo(
+    () => todasDatasMes.filter(d => !diasExcluidos.includes(formatDataKey(d))),
+    [todasDatasMes, diasExcluidos]
+  );
 
   // --- Estado: vagas, disponibilidades e regras ---
   const [vagasPorDia, setVagasPorDia] = useState({});
+  const vagasPorDiaRef = useRef({});
+  const diasExcluidosRef = useRef([]);
   const [indisponibilidades, setIndisponibilidades] = useState({});
   const [regras, setRegras] = useState([]);
+
+  useEffect(() => {
+    vagasPorDiaRef.current = vagasPorDia;
+  }, [vagasPorDia]);
+
+  useEffect(() => {
+    diasExcluidosRef.current = diasExcluidos;
+  }, [diasExcluidos]);
 
   // --- Estado: resultado gerado e drag-and-drop ---
   const [escalasGeradas, setEscalasGeradas] = useState([]);
@@ -87,7 +104,9 @@ export const ScaleProvider = ({ children }) => {
       if (dataIteracao.getDay() === parseInt(diaSemanaAlvo)) diasEncontrados.push(new Date(dataIteracao));
       dataIteracao.setDate(dataIteracao.getDate() + 1);
     }
-    setDatasEscala(diasEncontrados);
+    setTodasDatasMes(diasEncontrados);
+    setDiasExcluidos([]);
+    diasExcluidosRef.current = [];
 
     const vagasPadrao = {};
     diasEncontrados.forEach(d => {
@@ -105,6 +124,7 @@ export const ScaleProvider = ({ children }) => {
     });
 
     setVagasPorDia(vagasPadrao);
+    vagasPorDiaRef.current = vagasPadrao;
     setIndisponibilidades({});
     setRegras([]);
     setEscalasGeradas([]);
@@ -117,11 +137,17 @@ export const ScaleProvider = ({ children }) => {
       apiFetch(`/escala/matriz?mes=${mes}&ano=${ano}`).then(r => r.json()),
     ]).then(([vagasData, dispData, regrasData, matrizData]) => {
       if (vagasData.vagas_por_dia && Object.keys(vagasData.vagas_por_dia).length > 0) {
+        const excluidosSalvos = Array.isArray(vagasData.vagas_por_dia[DIAS_EXCLUIDOS_META_KEY])
+          ? vagasData.vagas_por_dia[DIAS_EXCLUIDOS_META_KEY]
+          : [];
+        diasExcluidosRef.current = excluidosSalvos;
+        setDiasExcluidos(excluidosSalvos);
+
         const vagasMergeadas = {};
         diasEncontrados.forEach(d => {
           const key = formatDataKey(d);
           const vagasSalvas = vagasData.vagas_por_dia[key];
-          if (vagasSalvas) {
+          if (Array.isArray(vagasSalvas)) {
             // Hidrata as vagas salvas com as configurações mais recentes de acúmulo do catálogo
             vagasMergeadas[key] = vagasSalvas.map(vSalva => {
               const vagaCatalogo = catalogoVagas.find(c => c.label === vSalva.label);
@@ -135,6 +161,7 @@ export const ScaleProvider = ({ children }) => {
             vagasMergeadas[key] = vagasPadrao[key];
           }
         });
+        vagasPorDiaRef.current = vagasMergeadas;
         setVagasPorDia(vagasMergeadas);
       }
       if (dispData.indisponibilidades && Object.keys(dispData.indisponibilidades).length > 0) {
@@ -164,11 +191,16 @@ export const ScaleProvider = ({ children }) => {
   // HELPERS DE PERSISTÊNCIA
   // =========================================================================
 
-  const salvarVagas = (novasVagas) => {
+  const salvarVagas = (novasVagas, novosExcluidos = diasExcluidosRef.current) => {
+    vagasPorDiaRef.current = novasVagas;
+    const payloadVagas = {
+      ...novasVagas,
+      [DIAS_EXCLUIDOS_META_KEY]: novosExcluidos,
+    };
     apiFetch('/escala/vagas', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ mes, ano, vagas_por_dia: novasVagas }),
+      body: JSON.stringify({ mes, ano, vagas_por_dia: payloadVagas }),
     }).catch(err => console.warn('[Escala] Falha ao salvar vagas:', err));
   };
 
@@ -214,8 +246,74 @@ export const ScaleProvider = ({ children }) => {
   };
 
   // =========================================================================
-  // HANDLERS DE VAGAS
+  // HANDLERS DE VAGAS E DIAS DA ESCALA
   // =========================================================================
+
+  const toggleDiaExcluido = (diaKey) => {
+    const excluidosAtuais = diasExcluidosRef.current;
+    const jaExcluido = excluidosAtuais.includes(diaKey);
+    const dataObj = todasDatasMes.find(d => formatDataKey(d) === diaKey);
+    const dataLabel = dataObj ? formatDataDDMM(dataObj) : diaKey;
+
+    if (!jaExcluido) {
+      const ativosRestantes = todasDatasMes.filter(
+        d => !excluidosAtuais.includes(formatDataKey(d)) && formatDataKey(d) !== diaKey
+      );
+      if (ativosRestantes.length === 0) {
+        mostrarMensagem('A escala precisa manter pelo menos 1 dia ativo no mês.', 3200);
+        return;
+      }
+
+      const novosExcluidos = [...excluidosAtuais, diaKey];
+      diasExcluidosRef.current = novosExcluidos;
+      setDiasExcluidos(novosExcluidos);
+      salvarVagas(vagasPorDiaRef.current, novosExcluidos);
+
+      const sufixo = escalasGeradas && escalasGeradas.length > 0
+        ? ' sem alterar os demais dias da escala!'
+        : '!';
+      mostrarMensagem(`✅ Dia ${dataLabel} removido da escala${sufixo}`);
+      return;
+    }
+
+    const novosExcluidos = excluidosAtuais.filter(k => k !== diaKey);
+    diasExcluidosRef.current = novosExcluidos;
+    setDiasExcluidos(novosExcluidos);
+    salvarVagas(vagasPorDiaRef.current, novosExcluidos);
+
+    if (escalasGeradas && escalasGeradas.length > 0) {
+      const vagasDoDia = vagasPorDiaRef.current[diaKey] || [];
+      if (vagasDoDia.length > 0) {
+        setOrdemMatriz(prevOrdem => {
+          const faltando = vagasDoDia.filter(v => !prevOrdem.some(p => p.label === v.label));
+          return faltando.length > 0 ? [...prevOrdem, ...faltando] : prevOrdem;
+        });
+
+        setEscalasGeradas(prevEscalas =>
+          prevEscalas.map(escala => {
+            if (Array.isArray(escala[diaKey]) && escala[diaKey].length > 0) {
+              return escala;
+            }
+            const escalaAtualizada = { ...escala, [diaKey]: [] };
+            vagasDoDia.forEach(vaga => {
+              const melhorMembro = escolherMelhorCandidatoParaSlot(
+                vaga,
+                diaKey,
+                escalaAtualizada,
+                equipa,
+                indisponibilidades,
+                regras
+              );
+              escalaAtualizada[diaKey] = [...escalaAtualizada[diaKey], { vaga, membro: melhorMembro }];
+            });
+            return escalaAtualizada;
+          })
+        );
+      }
+    }
+
+    mostrarMensagem(`✅ Dia ${dataLabel} reativado na escala!`);
+  };
 
   const adicionarVaga = (diaKey, vagaId) => {
     const vaga = catalogoVagas.find(v => String(v.id) === String(vagaId));
@@ -337,8 +435,8 @@ export const ScaleProvider = ({ children }) => {
     salvarVagas(novasVagasPorDia);
 
     if (escalasGeradas && escalasGeradas.length > 0 && vagaAlvo) {
-      const aindaExisteEmAlgumDia = Object.values(novasVagasPorDia)
-        .flat()
+      const aindaExisteEmAlgumDia = datasEscala
+        .flatMap(d => novasVagasPorDia[formatDataKey(d)] || [])
         .some(v => v && v.label === vagaAlvo.label);
 
       setEscalasGeradas(prevEscalas =>
@@ -469,9 +567,9 @@ export const ScaleProvider = ({ children }) => {
         equipa, datasEscala, indisponibilidades, regras, vagasPorDia
       );
       
-      // Computa as vagas únicas que estão sendo usadas em todo o mês
+      // Computa as vagas únicas que estão sendo usadas nos dias ativos do mês
       const uniqueVagasMap = new Map();
-      Object.values(vagasPorDia).flat().forEach(vaga => {
+      datasEscala.flatMap(d => vagasPorDia[formatDataKey(d)] || []).forEach(vaga => {
         if (!uniqueVagasMap.has(vaga.id)) uniqueVagasMap.set(vaga.id, vaga);
       });
       const ordemInicial = Array.from(uniqueVagasMap.values());
@@ -566,7 +664,10 @@ export const ScaleProvider = ({ children }) => {
     mes, setMes,
     ano, setAno,
     diaSemanaAlvo, setDiaSemanaAlvo,
-    datasEscala, setDatasEscala,
+    todasDatasMes,
+    diasExcluidos,
+    toggleDiaExcluido,
+    datasEscala,
     vagasPorDia, setVagasPorDia,
     indisponibilidades, setIndisponibilidades,
     regras, setRegras,

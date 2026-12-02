@@ -419,4 +419,111 @@ test.describe('Gerador de Escalas', () => {
     await expect.poll(() => ultimaOrdemSalva[1]).toBe('Som');
     await context.close();
   });
+
+  test('deve permitir remover e reativar um domingo sem culto da escala e persistir a escolha', async ({ page }) => {
+    const hoje = new Date();
+    const mes = hoje.getMonth();
+    const ano = hoje.getFullYear();
+    const domingos: Date[] = [];
+    const cursor = new Date(ano, mes, 1);
+    while (cursor.getMonth() === mes) {
+      if (cursor.getDay() === 0) domingos.push(new Date(cursor));
+      cursor.setDate(cursor.getDate() + 1);
+    }
+
+    const fmtKey = (d: Date) => `${d.getDate()}-${d.getMonth()}-${d.getFullYear()}`;
+    const fmtDDMM = (d: Date) => `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
+    const ultimoDomingo = domingos[domingos.length - 1];
+    const ultimoKey = fmtKey(ultimoDomingo);
+    const ultimoLabel = fmtDDMM(ultimoDomingo);
+
+    const vagaVoz = { id: '1', label: 'Voz e violão', aceita: ['Voz e violão'] };
+    const escalaObj: Record<string, any[]> = {};
+    domingos.forEach((d) => {
+      escalaObj[fmtKey(d)] = [{ vaga: vagaVoz, membro: { id: 1, nome: 'Lucas' } }];
+    });
+
+    let vagasSalvasNoServidor: Record<string, any> = {};
+    const corsHeaders = {
+      'Access-Control-Allow-Origin': 'https://levihub.vercel.app',
+      'Access-Control-Allow-Credentials': 'true',
+      'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    };
+
+    await page.route('**/*', async (route) => {
+      if (route.request().method() === 'OPTIONS') {
+        await route.fulfill({ status: 200, headers: corsHeaders });
+      } else {
+        await route.fallback();
+      }
+    });
+
+    await page.route('**/usuario/me', async (route) => {
+      await route.fulfill({
+        status: 200,
+        headers: corsHeaders,
+        contentType: 'application/json',
+        body: JSON.stringify({ id: 1, email: 'me@levihub.com', role: 'admin', funcoes_padrao: 'Voz e violão' }),
+      });
+    });
+    await page.route('**/equipe', async (route) => {
+      await route.fulfill({
+        status: 200,
+        headers: corsHeaders,
+        contentType: 'application/json',
+        body: JSON.stringify({ equipe: [{ id: 1, nome: 'Lucas', funcoes: ['Voz e violão'] }] }),
+      });
+    });
+    await page.route('**/funcoes', async (route) => {
+      await route.fulfill({
+        status: 200,
+        headers: corsHeaders,
+        contentType: 'application/json',
+        body: JSON.stringify({ funcoes: [{ id: 1, nome: 'Voz e violão', permitidas_acumular: [], obrigatorias_acumular: [] }] }),
+      });
+    });
+    await page.route('**/escala/vagas**', async (route) => {
+      if (route.request().method() === 'POST') {
+        const body = JSON.parse(route.request().postData() || '{}');
+        vagasSalvasNoServidor = body.vagas_por_dia || {};
+        await route.fulfill({ status: 200, headers: corsHeaders, contentType: 'application/json', body: JSON.stringify({ ok: true }) });
+      } else {
+        await route.fulfill({ status: 200, headers: corsHeaders, contentType: 'application/json', body: JSON.stringify({ vagas_por_dia: vagasSalvasNoServidor }) });
+      }
+    });
+    await page.route('**/escala/disponibilidades**', async (route) => {
+      await route.fulfill({ status: 200, headers: corsHeaders, contentType: 'application/json', body: JSON.stringify({ indisponibilidades: {} }) });
+    });
+    await page.route('**/escala/regras**', async (route) => {
+      await route.fulfill({ status: 200, headers: corsHeaders, contentType: 'application/json', body: JSON.stringify({ regras: [] }) });
+    });
+    await page.route('**/escala/matriz**', async (route) => {
+      if (route.request().method() === 'GET') {
+        await route.fulfill({
+          status: 200,
+          headers: corsHeaders,
+          contentType: 'application/json',
+          body: JSON.stringify({ escalas_geradas: [escalaObj], ordem_matriz: [vagaVoz], escala_atual_index: 0 }),
+        });
+      } else {
+        await route.fulfill({ status: 200, headers: corsHeaders, contentType: 'application/json', body: JSON.stringify({ ok: true }) });
+      }
+    });
+
+    await page.goto('/');
+    await page.locator('button.nav-item').filter({ hasText: /Escalas/i }).first().click();
+    await expect(page.locator('#escala-resultado-matriz thead')).toContainText(ultimoLabel);
+
+    // Remove o último domingo clicando em × na barra "Dias da escala"
+    await page.getByRole('button', { name: `Remover dia ${ultimoLabel} da escala` }).click();
+
+    await expect(page.locator('#escala-resultado-matriz thead')).not.toContainText(ultimoLabel);
+    await expect(page.getByRole('button', { name: `Reativar dia ${ultimoLabel} na escala` })).toBeVisible();
+    await expect.poll(() => vagasSalvasNoServidor.__dias_excluidos__ || []).toContain(ultimoKey);
+
+    // Reativa o domingo
+    await page.getByRole('button', { name: `Reativar dia ${ultimoLabel} na escala` }).click();
+    await expect(page.locator('#escala-resultado-matriz thead')).toContainText(ultimoLabel);
+  });
 });
