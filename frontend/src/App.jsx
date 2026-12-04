@@ -463,8 +463,9 @@ function App() {
       {/* --- LÓGICA DE ALTERNÂNCIA DE TELAS --- */}
       {appMode === 'transpositor' && (
         <>
-          <h2 style={{ textAlign: 'center', color: '#61dafb', marginBottom: '20px', borderBottom: 'none' }}>
-            🎵 Transpositor Universal de Acordes
+          <h2 style={{ justifyContent: 'center', textAlign: 'center', color: 'var(--color-on-primary)', marginBottom: '24px', borderBottom: 'none' }}>
+            <Music size={22} style={{ color: 'var(--color-primary)' }} />
+            Transpositor Universal de Acordes
           </h2>
 
           <div className="controls">

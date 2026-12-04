@@ -278,28 +278,57 @@ pre {
   width: 100%;
 }
 
-/* Tabs */
+/* Tabs (Seletor Segmentado Glass) */
 .tabs {
-  display: flex;
-  border-bottom: 1px solid var(--glass-border);
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  padding: 6px;
+  background: var(--glass-bg);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--glass-border);
+  border-radius: 16px;
   margin-bottom: 24px;
-  gap: 16px;
+  box-shadow: var(--shadow-sm);
 }
 
 .tab-button {
-  padding: 12px 0;
+  padding: 12px 16px;
   cursor: pointer;
   background-color: transparent;
-  border: none;
+  border: 1px solid transparent;
+  border-radius: 11px;
   color: #a1a1aa;
-  font-size: 1rem;
-  font-weight: 500;
-  border-bottom: 2px solid transparent;
-  margin-bottom: -1px;
+  font-size: 0.95rem;
+  font-weight: 600;
+  text-align: center;
+  transition: all 200ms ease;
 }
+
+.tab-button:hover:not(.active) {
+  color: var(--color-on-primary);
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
 .tab-button.active {
-  color: var(--color-primary);
-  border-bottom: 2px solid var(--color-primary);
+  color: var(--color-on-primary);
+  background: rgba(225, 29, 72, 0.16);
+  border-color: rgba(225, 29, 72, 0.5);
+  box-shadow: 0 4px 14px rgba(225, 29, 72, 0.22);
+}
+
+.tab-button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(225, 29, 72, 0.3);
+}
+
+@media (max-width: 480px) {
+  .tab-button {
+    padding: 10px 8px;
+    font-size: 0.86rem;
+  }
 }
 
 /* Results Grid */
@@ -430,6 +459,11 @@ pre {
   .controls-grid {
     flex-direction: row;
     align-items: flex-end;
+  }
+
+  .action-control,
+  .interval-control {
+    flex: 1;
   }
   
   .result-actions {

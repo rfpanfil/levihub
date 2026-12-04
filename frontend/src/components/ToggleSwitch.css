@@ -3,36 +3,45 @@
 .toggle-container {
   display: flex;
   position: relative;
-  background-color: #282c34;
-  border-radius: 50px;
-  border: 1px solid #4a505c;
-  padding: 4px; /* Adiciona um padding interno */
+  background: rgba(0, 0, 0, 0.2);
+  border-radius: 16px;
+  border: 1px solid var(--glass-border);
+  padding: 6px;
+  gap: 4px;
 }
 
 .toggle-option {
   flex: 1;
-  padding: 8px 15px;
+  min-height: 36px;
+  padding: 8px 16px;
   background-color: transparent;
   border: none;
-  color: white;
+  border-radius: 10px;
+  color: #a1a1aa;
   cursor: pointer;
-  position: relative; /* Cada opção é um container relativo */
+  position: relative;
   z-index: 2;
-  font-weight: bold;
+  font-size: 0.95rem;
+  font-weight: 600;
   display: flex;
   justify-content: center;
   align-items: center;
+  transition: color 200ms ease;
+}
+
+.toggle-option:hover:not(.active) {
+  color: var(--color-on-primary);
 }
 
 .toggle-option.active .toggle-label {
-  color: #282c34; /* Texto escuro quando ativo */
+  color: var(--color-on-primary);
 }
 
 /* O texto fica em um span para garantir que esteja sempre acima do glider */
 .toggle-label {
   position: relative;
   z-index: 2;
-  transition: color 0.3s ease;
+  transition: color 200ms ease;
 }
 
 .toggle-glider {
@@ -41,23 +50,24 @@
   left: 0;
   right: 0;
   bottom: 0;
-  background-color: #61dafb;
-  border-radius: 50px;
+  background: var(--color-primary);
+  border-radius: 10px;
+  box-shadow: 0 4px 14px rgba(225, 29, 72, 0.35);
   z-index: 1;
 }
 
 /* Remove o anel de foco padrão e o substitui por uma sombra sutil */
 .toggle-option:focus {
-  outline: none; /* Remove o outline para clicks */
+  outline: none;
 }
 
 .toggle-option:focus-visible {
-  outline: none; /* Remove o outline para navegação com teclado */
-  box-shadow: 0 0 0 2px #282c34, 0 0 0 4px rgba(97, 218, 251, 0.7); /* Borda azul suave */
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(225, 29, 72, 0.35);
 }
 
-/* Opcional: Se quiser um efeito de borda similar no container do NumberInput ao focar: */
+/* Efeito de foco consistente no container do NumberInput */
 .custom-number-input:focus-within {
-  box-shadow: 0 0 0 2px #282c34, 0 0 0 4px rgba(97, 218, 251, 0.7);
-  border-color: transparent; /* Remove a borda existente para não ficar duplicado */
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px rgba(225, 29, 72, 0.2);
 }
