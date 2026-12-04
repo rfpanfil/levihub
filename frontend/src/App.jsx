@@ -47,15 +47,21 @@ function App() {
   const dragCounter = useRef(0);
   const fileStatusRef = useRef(null);
 
+  const VISITOR_ALLOWED_MODES = ['transpositor', 'repertorio'];
+
   // Memória da última aba acessada
   const [appMode, setAppMode] = useState(() => localStorage.getItem('lastAppMode') || 'transpositor');
   
-  useEffect(() => {
-    localStorage.setItem('lastAppMode', appMode);
-  }, [appMode]);
-
   const queryClient = useQueryClient();
   const [isVisitor, setIsVisitor] = useState(false);
+
+  useEffect(() => {
+    if (isVisitor && !VISITOR_ALLOWED_MODES.includes(appMode)) {
+      setAppMode('transpositor');
+      return;
+    }
+    localStorage.setItem('lastAppMode', appMode);
+  }, [appMode, isVisitor]);
 
   // --- BUSCA DO USUÁRIO VIA REACT QUERY ---
   const { data: user, isLoading: isAuthLoading } = useQuery({
@@ -72,6 +78,7 @@ function App() {
   const handleLoginAction = (userData) => {
     if (userData === null) {
       setIsVisitor(true);
+      setAppMode((prev) => (VISITOR_ALLOWED_MODES.includes(prev) ? prev : 'transpositor'));
     } else {
       queryClient.invalidateQueries(['usuario']); // Força recarregamento da query
       setIsVisitor(false);
@@ -355,7 +362,7 @@ function App() {
             </button>
           )}
           {isVisitor && (
-            <button onClick={() => setAppMode('login')} className="top-btn-login">
+            <button onClick={() => setIsVisitor(false)} className="top-btn-login">
               <KeyRound size={18} /> <span className="hide-on-mobile">Entrar</span>
             </button>
           )}
@@ -373,13 +380,15 @@ function App() {
           <span>Transpositor</span>
         </button>
         
-        <button
-          className={`nav-item ${appMode === 'escala' ? 'active' : ''}`}
-          onClick={() => { setAppMode('escala'); }}
-        >
-          <Calendar size={22} />
-          <span>Escalas</span>
-        </button>
+        {!isVisitor && (
+          <button
+            className={`nav-item ${appMode === 'escala' ? 'active' : ''}`}
+            onClick={() => { setAppMode('escala'); }}
+          >
+            <Calendar size={22} />
+            <span>Escalas</span>
+          </button>
+        )}
 
         {isVisitor && (
           <button
@@ -418,10 +427,12 @@ function App() {
           </button>
         )}
         
-        <button className={`nav-item ${appMode === 'membros' ? 'active' : ''}`} onClick={() => { setAppMode('membros'); }}>
-          <Users size={22} />
-          <span>Membros</span>
-        </button>
+        {!isVisitor && (
+          <button className={`nav-item ${appMode === 'membros' ? 'active' : ''}`} onClick={() => { setAppMode('membros'); }}>
+            <Users size={22} />
+            <span>Membros</span>
+          </button>
+        )}
         
         {!isVisitor && (
           <button className={`nav-item ${appMode === 'perfil' ? 'active' : ''}`} onClick={() => { setAppMode('perfil'); }}>
@@ -596,11 +607,11 @@ function App() {
       )}
 
       {/* --- LÓGICA DAS OUTRAS TELAS --- */}
-      {appMode === 'escala' && (
+      {!isVisitor && appMode === 'escala' && (
         <GeradorEscala />
       )}
 
-      {appMode === 'membros' && (
+      {!isVisitor && appMode === 'membros' && (
         <GestaoMembros />
       )}
 
@@ -609,19 +620,19 @@ function App() {
       )}
 
       {/* AS NOVAS TELAS ENTRAM AQUI */}
-      {appMode === 'meu_repertorio' && (
+      {!isVisitor && appMode === 'meu_repertorio' && (
         <GerenciarRepertorio />
       )}
 
-      {appMode === 'planejamento' && (
+      {!isVisitor && appMode === 'planejamento' && (
         <Planejamento />
       )}
 
-      {appMode === 'perfil' && (
+      {!isVisitor && appMode === 'perfil' && (
         <GerenciarPerfil />
       )}
 
-      {appMode === 'admin' && user?.role === 'admin' && (
+      {!isVisitor && appMode === 'admin' && user?.role === 'admin' && (
         <AdminPanel />
       )}
 

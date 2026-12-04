@@ -11,13 +11,21 @@ test.describe('Painel Admin e Perfil (Controle de Acesso)', () => {
     await expect(page.locator('nav').getByText('Painel Admin')).not.toBeVisible();
   });
 
-  test('visitante deve ver mensagem de restrição ao acessar o perfil', async ({ page }) => {
-    // No modo visitante, configurações e perfil ficam desativados ou bloqueados
-    // Clica no link de Perfil se existir, ou verifica ausência
-    const perfilLink = page.locator('nav').getByText('Configurações');
-    if (await perfilLink.isVisible()) {
-      await perfilLink.click();
-      await expect(page.getByText(/Faça login/i)).toBeVisible();
-    }
+  test('visitante não deve ter acesso a Escalas, Membros, Repertório, Planejamento, Perfil ou Admin', async ({ page }) => {
+    const nav = page.locator('nav');
+    await expect(nav.getByText('Transpositor')).toBeVisible();
+    await expect(nav.getByText('Levi Roboto')).toBeVisible();
+
+    await expect(nav.getByText('Escalas')).not.toBeVisible();
+    await expect(nav.getByText('Membros')).not.toBeVisible();
+    await expect(nav.getByText('Repertório')).not.toBeVisible();
+    await expect(nav.getByText('Planejamento')).not.toBeVisible();
+    await expect(nav.getByText('Perfil')).not.toBeVisible();
+    await expect(nav.getByText('Admin')).not.toBeVisible();
+  });
+
+  test('visitante ao clicar em Entrar deve voltar para a tela de login', async ({ page }) => {
+    await page.locator('header button.top-btn-login').click();
+    await expect(page.getByRole('button', { name: 'Entrar como Visitante' })).toBeVisible();
   });
 });
