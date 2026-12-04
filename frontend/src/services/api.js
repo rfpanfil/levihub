@@ -46,6 +46,15 @@ export const apiFetch = async (endpoint, options = {}) => {
 
   // --- LEITURAS (GET) ---
   if (method === 'GET') {
+    // Levi Roboto (buscas e sorteios): se o catálogo já está no IndexedDB,
+    // executa 100% no navegador mesmo online (resposta instantânea + 0 chamadas ao Render/Turso!)
+    if (isRobotoSearchEndpoint(endpoint)) {
+      const localResult = await handleOfflineRobotoRequest(endpoint);
+      if (localResult && !localResult.error) {
+        return jsonResponse(localResult, 200, { 'X-LeviHub-Local-Search': '1' });
+      }
+    }
+
     if (isOnline) {
       try {
         const res = await fetch(url, finalOptions);
@@ -147,7 +156,18 @@ export const apiFetch = async (endpoint, options = {}) => {
   }
 
   try {
-    return await fetch(url, finalOptions);
+    const res = await fetch(url, finalOptions);
+    // Mantém a preferência usar_banco_padrao sincronizada no cache local ao alternar o cérebro do Levi Roboto
+    if (res.ok && endpoint === '/usuario/config' && typeof options.body === 'string') {
+      try {
+        const patch = JSON.parse(options.body);
+        const cachedUser = await getCachedJson('/usuario/me');
+        if (cachedUser?.data) {
+          await setCachedJson('/usuario/me', { ...cachedUser.data, ...patch });
+        }
+      } catch {}
+    }
+    return res;
   } catch {
     emitOfflineWriteBlocked(endpoint, method);
     return jsonResponse(

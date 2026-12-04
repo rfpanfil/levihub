@@ -1,7 +1,10 @@
 // arquivo: frontend/src/services/offlineSync.js
-// Espelha automaticamente os dados de leitura no IndexedDB enquanto o usuário está online.
+// Espelha automaticamente os dados de leitura no IndexedDB com cooldown de 60 min
+// para economizar cota no Render e leituras no Turso.
 import { apiFetch } from './api';
-import { setLastOfflineSync } from './offlineCache';
+import { getCachedJson, getLastOfflineSync, setLastOfflineSync } from './offlineCache';
+
+export const OFFLINE_SYNC_COOLDOWN_MS = 60 * 60 * 1000; // 60 minutos
 
 let syncEmAndamento = false;
 
@@ -19,23 +22,47 @@ const safePrefetch = async (endpoint) => {
 
 /**
  * Baixa em segundo plano um espelho de leitura para o IndexedDB:
- * - Visitantes: catálogo público do Levi Roboto
- * - Usuários logados: perfil, equipe, funções, repertório (com cifras), categorias,
- *   escalas do mês atual e próximo mês, planejamentos e músicas/cultos de cada período.
+ * - Respeita cooldown de 60 min quando force = false (telas abertas online continuam
+ *   buscando dados frescos direto do servidor via Network-First).
+ * - Visitantes: baixa apenas o catálogo público global (somente sob demanda ao abrir Levi Roboto ou clicar em sincronizar).
+ * - Usuários logados: equipe, funções, repertório (já alimenta o Levi Roboto pessoal sem query duplicada),
+ *   categorias, escalas do mês atual e próximo mês, e planejamentos.
  */
-export const sincronizarEspelhoOffline = async ({ isVisitor = false, user = null } = {}) => {
+export const sincronizarEspelhoOffline = async ({
+  isVisitor = false,
+  user = null,
+  force = false,
+} = {}) => {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     return { ok: false, reason: 'offline' };
   }
   if (syncEmAndamento) return { ok: false, reason: 'busy' };
+
+  const lastSync = getLastOfflineSync();
+  if (!force && lastSync && Date.now() - lastSync < OFFLINE_SYNC_COOLDOWN_MS) {
+    // Garante que o catálogo global exista caso visitante ou usuário usando banco global ainda não tenha baixado
+    const precisaGlobal = isVisitor || !user || user.usar_banco_padrao !== false;
+    const globalJaExiste = precisaGlobal
+      ? Boolean(await getCachedJson('/musicas/catalogo-offline?escopo=global'))
+      : true;
+    const pessoalJaExiste =
+      !isVisitor && user ? Boolean(await getCachedJson('/musicas/custom')) : true;
+
+    if (globalJaExiste && pessoalJaExiste) {
+      return { ok: true, skipped: true, syncedAt: lastSync };
+    }
+  }
+
   syncEmAndamento = true;
 
   try {
-    // 1. Sempre baixa o catálogo público para o Levi Roboto funcionar offline
-    await safePrefetch('/musicas/catalogo-offline?escopo=global');
+    // 1. Baixa catálogo global apenas para visitantes ou usuários com banco padrão ativo (ou sync manual)
+    if (isVisitor || !user || user.usar_banco_padrao !== false || force) {
+      await safePrefetch('/musicas/catalogo-offline?escopo=global');
+    }
 
     if (!isVisitor && user) {
-      // 2. Dados principais da igreja
+      // 2. Dados principais da igreja (/musicas/custom já alimenta Repertório, Planejamento e Levi Roboto pessoal!)
       const [, , , , , periodosData] = await Promise.all([
         safePrefetch('/equipe'),
         safePrefetch('/equipe?apenas_ativos=false'),
@@ -44,7 +71,6 @@ export const sincronizarEspelhoOffline = async ({ isVisitor = false, user = null
         safePrefetch('/categorias'),
         safePrefetch('/planejamento/'),
         safePrefetch('/roboto/contexto'),
-        safePrefetch('/musicas/catalogo-offline?escopo=pessoal'),
       ]);
 
       // 3. Escalas do mês atual e do próximo mês

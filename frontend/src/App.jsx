@@ -101,11 +101,19 @@ function App() {
     staleTime: 1000 * 60 * 60, // 1 hora
   });
 
-  const executarSincronizacaoOffline = async (userObj = user, visitorFlag = isVisitor) => {
+  const executarSincronizacaoOffline = async (
+    userObj = user,
+    visitorFlag = isVisitor,
+    force = false
+  ) => {
     if (!navigator.onLine) return;
     setIsSyncingOffline(true);
     try {
-      const result = await sincronizarEspelhoOffline({ isVisitor: visitorFlag, user: userObj });
+      const result = await sincronizarEspelhoOffline({
+        isVisitor: visitorFlag,
+        user: userObj,
+        force,
+      });
       if (result?.ok && result.syncedAt) {
         setLastSyncAt(result.syncedAt);
       }
@@ -114,13 +122,19 @@ function App() {
     }
   };
 
-  // Espelha automaticamente os dados para leitura offline quando online
+  // Espelha automaticamente os dados para leitura offline (com cooldown de 60 min).
+  // Para visitantes, só baixa o catálogo global sob demanda ao abrir o Levi Roboto.
   useEffect(() => {
     if (!isOnline) return;
-    if (!user && !isVisitor) return;
-    executarSincronizacaoOffline(user, isVisitor);
+    if (user && !isVisitor) {
+      executarSincronizacaoOffline(user, false, false);
+      return;
+    }
+    if (isVisitor && appMode === 'repertorio') {
+      executarSincronizacaoOffline(null, true, false);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOnline, user?.id, isVisitor]);
+  }, [isOnline, user?.id, isVisitor, appMode]);
 
   const handleLoginAction = (userData) => {
     if (userData === null) {
@@ -351,7 +365,7 @@ function App() {
           ) : (
             <button
               type="button"
-              onClick={() => executarSincronizacaoOffline(user, isVisitor)}
+              onClick={() => executarSincronizacaoOffline(user, isVisitor, true)}
               disabled={isSyncingOffline}
               className="sync-status-btn"
               title={

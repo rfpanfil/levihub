@@ -76,12 +76,8 @@ const carregarCatalogoLocal = async () => {
     }
   }
 
-  const pessoalCat = await getCachedJson('/musicas/catalogo-offline?escopo=pessoal');
-  if (pessoalCat?.data?.musicas) {
-    return { isCustom: true, musicas: pessoalCat.data.musicas };
-  }
-
-  // Fallback para /musicas/custom que já contém todas as músicas pessoais
+  // Para repertório pessoal, prioriza /musicas/custom porque abrir Repertório ou Planejamento
+  // já atualiza esse cache na hora com qualquer música nova!
   const customCache = await getCachedJson('/musicas/custom');
   if (customCache?.data?.musicas) {
     const musicas = customCache.data.musicas.map((m) => ({
@@ -99,10 +95,9 @@ const carregarCatalogoLocal = async () => {
     return { isCustom: true, musicas };
   }
 
-  // Último fallback: tenta global caso o pessoal não tenha sido sincronizado ainda
-  const globalFallback = await getCachedJson('/musicas/catalogo-offline?escopo=global');
-  if (globalFallback?.data?.musicas) {
-    return { isCustom: false, musicas: globalFallback.data.musicas };
+  const pessoalCat = await getCachedJson('/musicas/catalogo-offline?escopo=pessoal');
+  if (pessoalCat?.data?.musicas) {
+    return { isCustom: true, musicas: pessoalCat.data.musicas };
   }
 
   return null;
