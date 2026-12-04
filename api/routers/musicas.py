@@ -274,6 +274,68 @@ async def sortear_musica(
         return {"error": str(e)}
 
 
+@router.get("/catalogo-offline", dependencies=[])
+async def get_catalogo_offline(
+    escopo: Optional[str] = None,
+    current_user: Optional[dict] = Depends(get_optional_user),
+    client: libsql_client.Client = Depends(get_db),
+):
+    """
+    Retorna um espelho leve do catálogo de músicas (global ou pessoal)
+    para que o Levi Roboto consiga buscar e sortear 100% offline no navegador.
+    """
+    try:
+        usar_global = (
+            escopo == "global"
+            or not current_user
+            or (escopo != "pessoal" and current_user["usar_banco_padrao"] == 1)
+        )
+
+        if usar_global:
+            result = await client.execute(
+                """
+                SELECT bb.nome_musica, bb.artista, bb.tags, bb.link,
+                       COALESCE(NULLIF(GROUP_CONCAT(DISTINCT cr.nome), ''), bb.categoria) as categorias_str
+                FROM biblioteca_busca bb
+                LEFT JOIN musica_categorias mc ON bb.id = mc.musica_id
+                LEFT JOIN categorias_repertorio cr ON mc.categoria_id = cr.id
+                WHERE bb.usuario_id IS NULL
+                GROUP BY bb.id
+                ORDER BY bb.nome_musica
+                """
+            )
+        else:
+            result = await client.execute(
+                """
+                SELECT bb.nome_musica, bb.artista, bb.tags, bb.link,
+                       COALESCE(NULLIF(GROUP_CONCAT(DISTINCT cr.nome), ''), bb.categoria) as categorias_str
+                FROM biblioteca_busca bb
+                LEFT JOIN musica_categorias mc ON bb.id = mc.musica_id
+                LEFT JOIN categorias_repertorio cr ON mc.categoria_id = cr.id
+                WHERE bb.usuario_id = ?
+                GROUP BY bb.id
+                ORDER BY bb.nome_musica
+                """,
+                [current_user["id"]],
+            )
+
+        musicas = []
+        for row in result.rows:
+            cats_str = row[4] or ""
+            cats = [c.strip() for c in cats_str.split(",") if c.strip()]
+            musicas.append({
+                "nome_musica": row[0] or "",
+                "artista": row[1] or "",
+                "tags": row[2] or "",
+                "link": row[3] or "",
+                "categorias": cats,
+            })
+
+        return {"is_custom": not usar_global, "musicas": musicas}
+    except Exception as e:
+        return {"error": str(e)}
+
+
 # =============================================================================
 # REPERTÓRIO PERSONALIZADO (autenticado)
 # =============================================================================

@@ -14,13 +14,16 @@ import GerenciarPerfil from './pages/GerenciarPerfil';
 import GerenciarRepertorio from './pages/GerenciarRepertorio';
 import Planejamento from './pages/Planejamento';
 import AdminPanel from './pages/AdminPanel';
-// Importamos a lógica local para usar APENAS se a API falhar
+// Motor 100% local de transposição (instantâneo e funcional offline, inclusive .docx)
 import { calcularSequenciaLocal, processarCifraCompleta } from './utils/musicLogic';
-import { Music, Calendar, Users, Bot, Guitar, UserCircle, Settings, LogOut, Menu, KeyRound } from 'lucide-react';
+import { transporArquivoDocxLocal } from './utils/docxTranspose';
+import { Music, Calendar, Users, Bot, Guitar, UserCircle, Settings, LogOut, KeyRound, WifiOff, RefreshCw, CheckCircle2 } from 'lucide-react';
 import './App.css';
 
 
 import { apiFetch } from './services/api';
+import { sincronizarEspelhoOffline } from './services/offlineSync';
+import { getLastOfflineSync } from './services/offlineCache';
 
 
 function App() {
@@ -41,8 +44,12 @@ function App() {
   const [isCopied, setIsCopied] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
 
-  // Indicador visual se estamos usando o modo offline (backup)
-  const [usingOfflineMode, setUsingOfflineMode] = useState(false);
+  // Conectividade e sincronização do espelho offline (modo somente leitura sem internet)
+  const [isOnline, setIsOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
+  const [isSyncingOffline, setIsSyncingOffline] = useState(false);
+  const [lastSyncAt, setLastSyncAt] = useState(() => getLastOfflineSync());
+  const [offlineToast, setOfflineToast] = useState('');
+  const offlineToastTimerRef = useRef(null);
 
   const dragCounter = useRef(0);
   const fileStatusRef = useRef(null);
@@ -54,6 +61,25 @@ function App() {
   
   const queryClient = useQueryClient();
   const [isVisitor, setIsVisitor] = useState(false);
+
+  useEffect(() => {
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+    const handleBlockedWrite = () => {
+      if (offlineToastTimerRef.current) clearTimeout(offlineToastTimerRef.current);
+      setOfflineToast('📡 Sem internet (modo somente leitura). Conecte-se para salvar alterações.');
+      offlineToastTimerRef.current = setTimeout(() => setOfflineToast(''), 4200);
+    };
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('levihub:offline-write-blocked', handleBlockedWrite);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('levihub:offline-write-blocked', handleBlockedWrite);
+    };
+  }, []);
 
   useEffect(() => {
     if (isVisitor && !VISITOR_ALLOWED_MODES.includes(appMode)) {
@@ -74,6 +100,27 @@ function App() {
     retry: false,
     staleTime: 1000 * 60 * 60, // 1 hora
   });
+
+  const executarSincronizacaoOffline = async (userObj = user, visitorFlag = isVisitor) => {
+    if (!navigator.onLine) return;
+    setIsSyncingOffline(true);
+    try {
+      const result = await sincronizarEspelhoOffline({ isVisitor: visitorFlag, user: userObj });
+      if (result?.ok && result.syncedAt) {
+        setLastSyncAt(result.syncedAt);
+      }
+    } finally {
+      setIsSyncingOffline(false);
+    }
+  };
+
+  // Espelha automaticamente os dados para leitura offline quando online
+  useEffect(() => {
+    if (!isOnline) return;
+    if (!user && !isVisitor) return;
+    executarSincronizacaoOffline(user, isVisitor);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOnline, user?.id, isVisitor]);
 
   const handleLoginAction = (userData) => {
     if (userData === null) {
@@ -127,12 +174,11 @@ function App() {
     });
   };
 
-  // --- 1. SEQUÊNCIA (HÍBRIDO) ---
-  const handleSequenceTranspose = async () => {
+  // --- 1. SEQUÊNCIA (100% LOCAL / OFFLINE) ---
+  const handleSequenceTranspose = () => {
     setIsLoading(true);
     setError('');
     setSequenceResult(null);
-    setUsingOfflineMode(false); // Reseta o aviso
 
     const chords = sequenceText.trim().split(/\s+/).filter(c => c);
     if (chords.length === 0) {
@@ -142,44 +188,22 @@ function App() {
     }
 
     try {
-      // TENTA A API (PLAN A)
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 5000); // 5 segundos max
-
-      const response = await apiFetch('/transpose-sequence', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ chords, action, interval }),
-        signal: controller.signal
-      });
-
-      clearTimeout(timeoutId);
-
-      if (!response.ok) throw new Error('Falha na API');
-
-      const data = await response.json();
-      setSequenceResult(data);
-
-    } catch (err) {
-      // SE FALHAR, USA LOCAL (PLAN B)
-      console.log("API indisponível ou lenta. Usando modo offline.", err);
-      setUsingOfflineMode(true);
-
       const data = calcularSequenciaLocal(chords, action, interval);
       setSequenceResult(data);
+    } catch (err) {
+      console.error(err);
+      setError('Não foi possível transpor a sequência.');
     } finally {
       setIsLoading(false);
     }
   };
 
-  // --- 2. CIFRA COMPLETA E ARQUIVOS (HÍBRIDO) ---
+  // --- 2. CIFRA COMPLETA E ARQUIVOS (.txt e .docx 100% LOCAL / OFFLINE) ---
   const handleCifraTranspose = async () => {
     setIsLoading(true);
     setError('');
     setTransposedCifra('');
-    setUsingOfflineMode(false);
 
-    // Validação básica
     if (!cifraText && !selectedFile) {
       setError('O texto ou arquivo está vazio.');
       setIsLoading(false);
@@ -187,89 +211,53 @@ function App() {
     }
 
     try {
-      // TENTA A API (PLAN A)
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 8000); // 8s para arquivos (pode demorar mais)
+      if (selectedFile && selectedFile.name.toLowerCase().endsWith('.docx')) {
+        try {
+          const blob = await transporArquivoDocxLocal(selectedFile, action, interval);
+          const url = window.URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
 
-      let response;
+          const actionText = action === 'Aumentar' ? 'Acima' : 'Abaixo';
+          const intervalText = interval.toString().replace('.', ',');
+          const prefix = interval > 1
+            ? `Transposto_${intervalText}_Tons_${actionText}_`
+            : `Transposto_${intervalText}_Tom_${actionText}_`;
+
+          a.download = `${prefix}${selectedFile.name}`;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          setTimeout(() => window.URL.revokeObjectURL(url), 5000);
+
+          setTransposedCifra('🎉 Arquivo DOCX transposto localmente e baixado com sucesso! Verifique a sua pasta de downloads.');
+          return;
+        } catch (docxErr) {
+          // Fallback para extração de texto via mammoth caso o DOCX tenha XML incomum
+          console.warn('Fallback mammoth para DOCX:', docxErr);
+          const textoExtraido = await lerArquivoLocal(selectedFile);
+          if (!textoExtraido || !textoExtraido.trim()) {
+            throw new Error('Conteúdo vazio no arquivo DOCX.');
+          }
+          setTransposedCifra(processarCifraCompleta(textoExtraido, action, interval));
+          return;
+        }
+      }
+
+      let textToProcess = cifraText;
       if (selectedFile) {
-        const formData = new FormData();
-        formData.append('file', selectedFile);
-        formData.append('action', action);
-        formData.append('interval', interval);
-
-        response = await apiFetch('/transpose-file', {
-          method: 'POST',
-          body: formData,
-          signal: controller.signal
-        });
-      } else {
-        response = await apiFetch('/transpose-text', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ cifra_text: cifraText, action, interval }),
-          signal: controller.signal
-        });
+        textToProcess = await lerArquivoLocal(selectedFile);
       }
 
-      clearTimeout(timeoutId);
-
-      if (!response.ok) throw new Error('Falha na API');
-      
-      // Verifica se a resposta é um arquivo (DOCX)
-      const contentType = response.headers.get("content-type");
-      if (contentType && contentType.includes("application/vnd.openxmlformats")) {
-        const blob = await response.blob();
-        const url = window.URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        
-        let actionText = action === 'Aumentar' ? 'Acima' : 'Abaixo';
-        let intervalText = interval.toString().replace('.', ',');
-        let prefix = `Transposto_${intervalText}_Tom_${actionText}_`;
-        if (interval > 1) {
-            prefix = `Transposto_${intervalText}_Tons_${actionText}_`;
-        }
-        
-        a.download = `${prefix}${selectedFile.name}`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        window.URL.revokeObjectURL(url);
-        
-        setTransposedCifra("🎉 Arquivo DOCX transposto e baixado com sucesso! Verifique a sua pasta de downloads.");
-        setIsLoading(false);
-        return;
+      if (!textToProcess || !textToProcess.trim()) {
+        throw new Error('Conteúdo vazio para transposição.');
       }
 
-      // Se for JSON normal (texto)
-      const data = await response.json();
-      setTransposedCifra(data.transposed_cifra);
-
-    } catch (err) {
-      // SE FALHAR, USA LOCAL (PLAN B)
-      console.log("API falhou. Ativando processamento local de arquivo/texto.", err);
-      setUsingOfflineMode(true);
-
-      try {
-        let textToProcess = cifraText;
-
-        // Se for arquivo, precisamos ler ele localmente agora
-        if (selectedFile) {
-          textToProcess = await lerArquivoLocal(selectedFile);
-        }
-
-        if (!textToProcess || !textToProcess.trim()) {
-          throw new Error("Conteúdo vazio para processamento offline.");
-        }
-
-        const resultado = processarCifraCompleta(textToProcess, action, interval);
-        setTransposedCifra(resultado);
-
-      } catch (localErr) {
-        console.error(localErr);
-        setError("Erro fatal: API indisponível e falha ao processar localmente.");
-      }
+      const resultado = processarCifraCompleta(textToProcess, action, interval);
+      setTransposedCifra(resultado);
+    } catch (localErr) {
+      console.error(localErr);
+      setError('Erro ao processar a cifra localmente. Verifique o texto ou arquivo selecionado.');
     } finally {
       setIsLoading(false);
     }
@@ -298,7 +286,6 @@ function App() {
     setSelectedFile(null);
     setTransposedCifra('');
     setError('');
-    setUsingOfflineMode(false);
     if (document.getElementById('file-upload')) {
       document.getElementById('file-upload').value = null;
     }
@@ -356,6 +343,33 @@ function App() {
           <span className="logo-text">LeviHub</span>
         </div>
         <div className="top-actions">
+          {!isOnline ? (
+            <span className="offline-status-pill" title="Modo Offline (Somente Leitura)">
+              <WifiOff size={15} />
+              <span className="hide-on-mobile">Offline (Leitura)</span>
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={() => executarSincronizacaoOffline(user, isVisitor)}
+              disabled={isSyncingOffline}
+              className="sync-status-btn"
+              title={
+                lastSyncAt
+                  ? `Espelho offline atualizado às ${new Date(lastSyncAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}. Clique para sincronizar agora.`
+                  : 'Clique para baixar uma cópia local para uso offline'
+              }
+            >
+              {isSyncingOffline ? (
+                <RefreshCw size={15} className="spin-icon" />
+              ) : (
+                <CheckCircle2 size={15} />
+              )}
+              <span className="hide-on-mobile">
+                {isSyncingOffline ? 'Sincronizando...' : 'Offline pronto'}
+              </span>
+            </button>
+          )}
           {!isVisitor && (
             <button onClick={handleLogout} className="top-btn-logout">
               <LogOut size={18} /> <span className="hide-on-mobile">Sair</span>
@@ -452,6 +466,20 @@ function App() {
       {/* --- ÁREA PRINCIPAL DE CONTEÚDO --- */}
       <main className="AppMain">
 
+      {/* Banner de modo offline (somente leitura) */}
+      {!isOnline && (
+        <div className="offline-banner">
+          📡 <b>Modo Offline (Somente Leitura)</b> — Transpositor, Escalas, Repertório, Cifras, Planejamento e Levi Roboto disponíveis localmente. Conecte-se à internet para salvar alterações.
+        </div>
+      )}
+
+      {/* Toast quando uma tentativa de gravação é bloqueada sem internet */}
+      {offlineToast && (
+        <div className="offline-toast" role="status">
+          {offlineToast}
+        </div>
+      )}
+
       {/* Banner de aviso para visitantes */}
       {isVisitor && (
         <div className="visitor-banner">
@@ -505,13 +533,6 @@ function App() {
               <button className="main-button" style={{ marginTop: '15px' }} onClick={handleSequenceTranspose} disabled={isLoading}>
                 {isLoading ? 'Processando...' : 'Transpor Sequência!'}
               </button>
-
-              {/* AVISO DE MODO OFFLINE */}
-              {usingOfflineMode && sequenceResult && (
-                <p style={{ fontSize: '0.9em', color: '#ffd700', textAlign: 'center', marginTop: '10px', backgroundColor: 'rgba(255, 215, 0, 0.1)', padding: '5px', borderRadius: '4px', border: '1px solid #ffd700' }}>
-                  ⚠️ API Render indisponível. Cálculo realizado offline.
-                </p>
-              )}
 
               {sequenceResult && (
                 <div className="result-area">
@@ -583,13 +604,6 @@ function App() {
               <button className="main-button" onClick={handleCifraTranspose} disabled={isLoading || (!cifraText && !selectedFile)}>
                 {isLoading ? 'Processando...' : 'Transpor Cifra!'}
               </button>
-
-              {/* AVISO DE MODO OFFLINE NA CIFRA */}
-              {usingOfflineMode && transposedCifra && (
-                <p style={{ fontSize: '0.9em', color: '#ffd700', textAlign: 'center', marginTop: '10px', backgroundColor: 'rgba(255, 215, 0, 0.1)', padding: '5px', borderRadius: '4px', border: '1px solid #ffd700' }}>
-                  ⚠️ API Render indisponível. Arquivo processado localmente.
-                </p>
-              )}
 
               {transposedCifra && (
                 <div className="result-area">

@@ -56,6 +56,7 @@ export const ScaleProvider = ({ children }) => {
   const [ordemMatriz, setOrdemMatriz] = useState([]);
   const [draggedRow, setDraggedRow] = useState(null);
   const draggedRowRef = useRef(null);
+  const skipNextMatrizSaveRef = useRef(false);
   const [swapMessage, setSwapMessage] = useState('');
   const msgTimerRef = useRef(null);
 
@@ -170,10 +171,11 @@ export const ScaleProvider = ({ children }) => {
       if (regrasData && regrasData.regras && regrasData.regras.length > 0) {
         setRegras(regrasData.regras);
       }
-      if (matrizData && matrizData.error) {
+      if (matrizData && matrizData.error && !matrizData.offline) {
         alert("Erro no backend ao carregar a matriz: " + matrizData.error);
       }
       if (matrizData && matrizData.escalas_geradas && matrizData.escalas_geradas.length > 0) {
+        skipNextMatrizSaveRef.current = true;
         setEscalasGeradas(matrizData.escalas_geradas);
         setOrdemMatriz(matrizData.ordem_matriz || []);
         setEscalaAtualIndex(matrizData.escala_atual_index || 0);
@@ -206,6 +208,10 @@ export const ScaleProvider = ({ children }) => {
 
   useEffect(() => {
     if (draggedRow !== null) return;
+    if (skipNextMatrizSaveRef.current) {
+      skipNextMatrizSaveRef.current = false;
+      return;
+    }
     if (escalasGeradas.length > 0) {
         apiFetch('/escala/matriz', {
             method: 'POST',
@@ -219,13 +225,14 @@ export const ScaleProvider = ({ children }) => {
         })
         .then(res => res.json())
         .then(data => {
+            if (data.offline) return;
             if (data.error) {
                 alert("Erro no backend ao salvar a matriz: " + data.error);
             } else if (data.detail) {
                 alert("Erro de validação no backend: " + JSON.stringify(data.detail));
             }
         })
-        .catch(err => alert('[Escala] Falha na requisição ao salvar matriz: ' + err.message));
+        .catch(err => console.warn('[Escala] Falha na requisição ao salvar matriz:', err.message));
     }
   }, [escalasGeradas, ordemMatriz, escalaAtualIndex, mes, ano, draggedRow]);
 
