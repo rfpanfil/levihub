@@ -1,0 +1,18 @@
+# Dependências pure-Python para Orange Pi RV (Debian Sid riscv64 + Python 3.10)
+# Os pacotes nativos pesados (pandas, numpy, openpyxl, lxml, python-docx,
+# cryptography, cffi, bcrypt, pydantic, aiohttp) vêm pré-compilados via apt
+# e são reaproveitados via `python3 -m venv --system-site-packages`.
+
+fastapi==0.115.12
+uvicorn==0.34.0
+h11>=0.14.0
+python-multipart>=0.0.18
+libsql-client==0.3.1
+slowapi>=0.1.9
+PyJWT>=2.10.1
+python-dotenv>=1.0.1
+cloudinary>=1.41.0
+gspread>=6.1.4
+oauth2client>=4.1.3
+requests>=2.32.3
+resend>=2.4.0

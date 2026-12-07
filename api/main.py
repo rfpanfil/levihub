@@ -6,17 +6,26 @@
 #   Desenvolvimento: uvicorn api.main:app --reload
 #   Produo (Render): uvicorn api.main:app --host 0.0.0.0 --port $PORT
 
+import hmac
 import os
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
 from api.limiter import limiter
 
 from api import database
-from api.config import TURSO_URL, TURSO_TOKEN
+from api.config import (
+    TURSO_URL,
+    TURSO_TOKEN,
+    IS_PRODUCTION,
+    NODE_NAME,
+    EDGE_PROXY_SECRET,
+    REQUIRE_EDGE_PROXY_SECRET,
+)
 from api.routers import auth, usuario, equipe, musicas, transpor, categorias, admin, escalas_config, roboto_config, upload, planejamento, excel_import
 
 
@@ -43,26 +52,69 @@ app = FastAPI(
 
 @app.api_route("/ping", methods=["GET", "HEAD"], tags=["Health"])
 def ping():
-    """Rota para o UptimeRobot manter o servidor Render acordado."""
-    return {"status": "ok"}
+    """Rota de healthcheck (Orange Pi / Render / Cloudflare Worker)."""
+    return {"status": "ok", "node": NODE_NAME}
 
 # --- Rate Limiting ---
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
-# --- CORS ---
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[
+_NO_STORE_PREFIXES = ("/auth/", "/usuario/", "/admin/", "/equipe", "/escala/", "/planejamento/")
+
+
+@app.middleware("http")
+async def edge_guard_and_security_headers(request: Request, call_next):
+    """
+    1. Se REQUIRE_EDGE_PROXY_SECRET=true e EDGE_PROXY_SECRET estiver definido,
+       exige X-Edge-Secret válido nas rotas de negócio (protege o Funnel contra acesso direto).
+    2. Aplica headers defensivos padrão (nosniff, DENY, Referrer-Policy, HSTS, Cache-Control: no-store).
+    """
+    if (
+        REQUIRE_EDGE_PROXY_SECRET
+        and EDGE_PROXY_SECRET
+        and request.method != "OPTIONS"
+        and request.url.path != "/ping"
+    ):
+        provided = request.headers.get("x-edge-secret", "")
+        if not provided or not hmac.compare_digest(provided, EDGE_PROXY_SECRET):
+            return JSONResponse(
+                status_code=403,
+                content={"detail": "Acesso direto não autorizado."},
+            )
+
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    if IS_PRODUCTION:
+        response.headers.setdefault(
+            "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+        )
+    if request.url.path.startswith(_NO_STORE_PREFIXES):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+# --- CORS (registrado APÓS o middleware acima para envolver inclusive respostas 403/429) ---
+ALLOWED_ORIGINS = [
+    origin.strip()
+    for origin in [
         "http://localhost:5173",          # Desenvolvimento local
         "http://localhost:5174",          # Desenvolvimento local (alternativa)
         "http://127.0.0.1:5173",          # Desenvolvimento local (IP)
-        "https://levihub.vercel.app",     # Produo (Vercel)
+        "https://levihub.vercel.app",     # Produção (Vercel)
         os.getenv("FRONTEND_URL", ""),
-    ],
+    ]
+    if origin and origin.strip()
+]
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=ALLOWED_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["X-LeviHub-Origin"],
 )
 
 # --- Registro dos Routers ---
