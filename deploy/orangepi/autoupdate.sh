@@ -13,6 +13,7 @@ if [[ ! -d "${APP_DIR}/.git" ]]; then
   exit 1
 fi
 
+sudo -u orangepi git -C "${APP_DIR}" config core.fileMode false
 sudo -u orangepi git -C "${APP_DIR}" fetch origin main --quiet
 
 LOCAL_SHA="$(sudo -u orangepi git -C "${APP_DIR}" rev-parse HEAD)"
