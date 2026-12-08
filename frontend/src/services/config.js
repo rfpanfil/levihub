@@ -10,4 +10,4 @@
  *   import { API_BASE_URL } from '../services/config';
  */
 export const API_BASE_URL =
-  import.meta.env.VITE_API_URL || 'https://levihub-api.onrender.com';
+  import.meta.env.VITE_API_URL || 'https://levihub.rfpanfil.workers.dev';

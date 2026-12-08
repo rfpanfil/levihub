@@ -1,6 +1,6 @@
 /**
  * Cloudflare Worker — Failover automático LeviHub API
- * Subdomínio sugerido: levihub-api.rfpanfil.workers.dev
+ * Subdomínio: levihub.rfpanfil.workers.dev
  *
  * Fluxo:
  *   1. Tenta o Orange Pi RV (primário 24/7 via Tailscale Funnel :8443) com timeout curto.
