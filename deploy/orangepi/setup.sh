@@ -76,8 +76,9 @@ echo "=== 4/6 Testando importação da aplicação FastAPI ==="
   ENVIRONMENT=development "${APP_DIR}/venv/bin/python" -c "import api.main; print('✅ Importação api.main OK!')"
 )
 
-echo "=== 5/6 Instalando serviços systemd (API + Auto-update a cada 5 min) ==="
-chmod +x "${APP_DIR}/deploy/orangepi/autoupdate.sh" "${APP_DIR}/deploy/orangepi/create_env.sh"
+echo "=== 5/6 Instalando serviços systemd (API + Frontend dist + Auto-update a cada 5 min) ==="
+chmod +x "${APP_DIR}/deploy/orangepi/autoupdate.sh" "${APP_DIR}/deploy/orangepi/create_env.sh" "${APP_DIR}/deploy/orangepi/sync_frontend.sh"
+bash "${APP_DIR}/deploy/orangepi/sync_frontend.sh" || true
 
 sudo tee "/etc/systemd/system/${SERVICE_NAME}" >/dev/null <<EOF
 [Unit]

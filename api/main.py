@@ -8,10 +8,11 @@
 
 import hmac
 import os
+from pathlib import Path
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
@@ -99,10 +100,11 @@ async def edge_guard_and_security_headers(request: Request, call_next):
 ALLOWED_ORIGINS = [
     origin.strip()
     for origin in [
-        "http://localhost:5173",          # Desenvolvimento local
-        "http://localhost:5174",          # Desenvolvimento local (alternativa)
-        "http://127.0.0.1:5173",          # Desenvolvimento local (IP)
-        "https://levihub.vercel.app",     # Produção (Vercel)
+        "http://localhost:5173",                  # Desenvolvimento local
+        "http://localhost:5174",                  # Desenvolvimento local (alternativa)
+        "http://127.0.0.1:5173",                  # Desenvolvimento local (IP)
+        "https://levihub.vercel.app",             # Backup Frontend (Vercel)
+        "https://levihub.rfpanfil.workers.dev",   # URL principal unificada (Cloudflare Worker)
         os.getenv("FRONTEND_URL", ""),
     ]
     if origin and origin.strip()
@@ -130,6 +132,60 @@ app.include_router(roboto_config.router)
 app.include_router(upload.router)
 app.include_router(planejamento.router)
 app.include_router(excel_import.router)
+
+
+# --- Frontend SPA estático (ativo no Orange Pi quando frontend/dist existir; Render segue API-only) ---
+FRONTEND_DIST_DIR = (Path(__file__).resolve().parent.parent / "frontend" / "dist").resolve()
+
+_API_PREFIXES = (
+    "ping", "auth", "usuario", "equipe", "funcoes", "musicas",
+    "categorias", "escala", "planejamento", "roboto", "admin",
+    "upload", "excel", "transpose-", "docs", "openapi.json", "redoc",
+)
+
+_NO_CACHE_FILES = {"index.html", "sw.js", "registerSW.js", "manifest.webmanifest"}
+
+
+def _serve_frontend_file(rel_path: str) -> FileResponse:
+    index_file = FRONTEND_DIST_DIR / "index.html"
+    if not index_file.is_file():
+        raise HTTPException(status_code=404, detail="Not Found")
+
+    clean_rel = (rel_path or "").lstrip("/")
+    first_seg = clean_rel.split("/", 1)[0]
+    if first_seg and (first_seg in _API_PREFIXES or first_seg.startswith("transpose-")):
+        raise HTTPException(status_code=404, detail="Not Found")
+
+    target = index_file
+    if clean_rel:
+        candidate = (FRONTEND_DIST_DIR / clean_rel).resolve()
+        # Proteção estrita contra Path Traversal
+        if not candidate.is_relative_to(FRONTEND_DIST_DIR):
+            raise HTTPException(status_code=404, detail="Not Found")
+        if candidate.is_file():
+            target = candidate
+        elif "." in Path(clean_rel).name:
+            # Arquivo estático inexistente (ex.: hash antigo de bundle) → devolve 404 para permitir fallback na Vercel
+            raise HTTPException(status_code=404, detail="Not Found")
+
+    headers = {}
+    if clean_rel.startswith("assets/"):
+        headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    elif target.name in _NO_CACHE_FILES:
+        headers["Cache-Control"] = "no-cache"
+
+    media_type = "application/manifest+json" if target.suffix == ".webmanifest" else None
+    return FileResponse(target, headers=headers, media_type=media_type)
+
+
+@app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
+def serve_spa_root():
+    return _serve_frontend_file("")
+
+
+@app.api_route("/{full_path:path}", methods=["GET", "HEAD"], include_in_schema=False)
+def serve_spa_assets(full_path: str):
+    return _serve_frontend_file(full_path)
 
 
 if __name__ == "__main__":

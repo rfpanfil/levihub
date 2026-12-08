@@ -19,6 +19,11 @@ LOCAL_SHA="$(sudo -u orangepi git -C "${APP_DIR}" rev-parse HEAD)"
 REMOTE_SHA="$(sudo -u orangepi git -C "${APP_DIR}" rev-parse origin/main)"
 
 if [[ "${LOCAL_SHA}" == "${REMOTE_SHA}" ]]; then
+  # Mesmo sem commit novo em main, verifica se o GitHub Actions publicou um novo frontend-dist
+  if [[ -f "${APP_DIR}/deploy/orangepi/sync_frontend.sh" ]]; then
+    chmod +x "${APP_DIR}/deploy/orangepi/sync_frontend.sh"
+    bash "${APP_DIR}/deploy/orangepi/sync_frontend.sh" || true
+  fi
   exit 0
 fi
 
@@ -27,6 +32,11 @@ echo "[levihub-autoupdate] Novo commit detectado: ${LOCAL_SHA:0:7} -> ${REMOTE_S
 REQ_CHANGED="$(sudo -u orangepi git -C "${APP_DIR}" diff --name-only "${LOCAL_SHA}" "${REMOTE_SHA}" -- "${REQ_FILE}" || true)"
 
 sudo -u orangepi git -C "${APP_DIR}" pull --ff-only origin main
+
+if [[ -f "${APP_DIR}/deploy/orangepi/sync_frontend.sh" ]]; then
+  chmod +x "${APP_DIR}/deploy/orangepi/sync_frontend.sh"
+  bash "${APP_DIR}/deploy/orangepi/sync_frontend.sh" || true
+fi
 
 if [[ -n "${REQ_CHANGED}" ]]; then
   echo "[levihub-autoupdate] ${REQ_FILE} alterado — atualizando dependências pure-Python..."
