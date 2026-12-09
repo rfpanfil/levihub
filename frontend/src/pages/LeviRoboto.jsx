@@ -161,8 +161,16 @@ function LeviRoboto() {
         return (
           <span 
             key={index} 
+            role="button"
+            tabIndex={0}
             className="clickable-command" 
             onClick={() => handleSend(parte.toLowerCase())}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                handleSend(parte.toLowerCase());
+              }
+            }}
             title="Clique para executar"
           >
             {parte}
