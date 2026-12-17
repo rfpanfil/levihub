@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { apiFetch } from '../services/api';
 import { Plus, Trash2, Edit2, ArrowLeft, Search, Eye, EyeOff, Filter, Clock, Save, Copy, Check, Calendar } from 'lucide-react';
+import { getSafeExternalUrl } from '../utils/urlSecurity';
 import './Planejamento.css';
 
 // Formata há quanto tempo a música foi adicionada em um planejamento pela última vez
@@ -809,8 +810,10 @@ export default function Planejamento() {
                                 if (!visibleCols.includes(col.key)) return null;
                                 return (
                                   <td key={col.key}>
-                                    {col.key === 'link' && m[col.key] ? (
-                                      <a href={m[col.key]} target="_blank" rel="noreferrer" style={{ color: '#2ecc71', fontWeight: 'bold' }}>🔗 Abrir</a>
+                                    {col.key === 'link' ? (
+                                      getSafeExternalUrl(m[col.key]) ? (
+                                        <a href={getSafeExternalUrl(m[col.key])} target="_blank" rel="noopener noreferrer" style={{ color: '#2ecc71', fontWeight: 'bold' }}>🔗 Abrir</a>
+                                      ) : '-'
                                     ) : (m[col.key] || '-')}
                                   </td>
                                 );

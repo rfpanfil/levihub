@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { apiFetch } from '../services/api';
 import ExcelImportModal from '../components/ExcelImportModal';
 import BulkEditModal from '../components/BulkEditModal';
+import { getSafeExternalUrl } from '../utils/urlSecurity';
 
 
 function GerenciarRepertorio() {
@@ -363,8 +364,8 @@ function GerenciarRepertorio() {
                   <div style={{ fontSize: '0.85em', color: '#61dafb', marginTop: '8px', whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden' }}>
                     Tags: {musica.tags}
                   </div>
-                  {musica.link && (
-                    <a href={musica.link} target="_blank" rel="noreferrer" style={{ fontSize: '0.85em', color: '#2ecc71', display: 'inline-block', marginTop: '5px' }}>
+                  {getSafeExternalUrl(musica.link) && (
+                    <a href={getSafeExternalUrl(musica.link)} target="_blank" rel="noopener noreferrer" style={{ fontSize: '0.85em', color: '#2ecc71', display: 'inline-block', marginTop: '5px' }}>
                       🔗 Acessar Link
                     </a>
                   )}

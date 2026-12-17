@@ -48,6 +48,7 @@ __pycache__/
 
 # Logs de Segurança Local
 snyk-log.txt
+snyk-*.txt
 
 # Arquivos de teste temporários (transposição DOCX)
 test_*.py

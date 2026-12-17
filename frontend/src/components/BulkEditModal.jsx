@@ -257,14 +257,16 @@ const BulkEditModal = ({ isOpen, onClose, musicas = [], onSuccess, escopo = 'pes
       }
 
       const blob = await res.blob();
-      const url = window.URL.createObjectURL(blob);
+      const safeBlob = new Blob([blob], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
+      const url = window.URL.createObjectURL(safeBlob);
       const a = document.createElement('a');
       a.href = url;
       a.download = escopo === 'global' ? 'Edicao_Em_Massa_Global_LeviHub.xlsx' : 'Edicao_Em_Massa_LeviHub.xlsx';
-      document.body.appendChild(a);
+      a.rel = 'noopener noreferrer';
       a.click();
-      a.remove();
-      window.URL.revokeObjectURL(url);
+      setTimeout(() => window.URL.revokeObjectURL(url), 1000);
 
       setExportDoneNotice(true);
       setActiveTab('import');

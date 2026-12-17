@@ -3,6 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { apiFetch } from '../services/api';
 import ExcelImportModal from '../components/ExcelImportModal';
 import BulkEditModal from '../components/BulkEditModal';
+import { getSafeExternalUrl } from '../utils/urlSecurity';
 
 const CATEGORIAS_GLOBAIS_PADRAO = [
   'agitadas1',
@@ -958,11 +959,11 @@ function AdminPanel() {
                         Tags: {musica.tags}
                       </div>
 
-                      {musica.link && (
+                      {getSafeExternalUrl(musica.link) && (
                         <a
-                          href={musica.link}
+                          href={getSafeExternalUrl(musica.link)}
                           target="_blank"
-                          rel="noreferrer"
+                          rel="noopener noreferrer"
                           style={{ fontSize: '0.85em', color: '#2ecc71', display: 'inline-block', marginTop: '5px' }}
                         >
                           🔗 Acessar Link
