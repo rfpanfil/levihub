@@ -3,12 +3,12 @@
 # cryptography, cffi, bcrypt, pydantic, aiohttp, multidict) vêm pré-compilados
 # via apt e são reaproveitados via `python3 -m venv --system-site-packages`.
 
-fastapi==0.125.0
-starlette>=0.50.0,<0.51.0
+fastapi==0.163.2
+starlette>=1.0.1
 uvicorn==0.54.0
 anyio>=4.14.2
 h11>=0.16.0
-python-multipart==0.0.32
+python-multipart==0.0.36
 libsql-client==0.3.1
 slowapi>=0.1.10
 PyJWT>=2.15.0
